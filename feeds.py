@@ -36,7 +36,7 @@ def generate(folder, scenario):
             if not (suspect and number == 3):
                 parts = (amount // 2, amount - amount // 2) if number % 5 == 0 else (amount,)
                 for part, value in enumerate(parts):
-                    event_day = day + timedelta(days=2)
+                    event_day = day + timedelta(days=5 if suspect and number == 8 else 2)
                     if event_day <= cutoff:
                         event = (f"P{key}-{part}", key, event_day, "settlement", value)
                         rows["payments"].append(event)
@@ -44,7 +44,7 @@ def generate(folder, scenario):
                             rows["payments"].append(event)
             if refund and not (suspect and number == 6) and day + timedelta(days=3) <= cutoff:
                 rows["payments"].append((f"R{key}", key, day + timedelta(days=3), "refund", refund))
-            if not (suspect and number == 5):
+            if not (suspect and number == 7):
                 promised = day + timedelta(days=3)
                 delay = 3 if route == "Regional" and index >= 28 and number % 5 == 1 else 0
                 shipped = day + timedelta(days=2 + delay)
