@@ -72,6 +72,18 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(beyond.returncode, 1)
         self.assertIn("snapshot as-of date", beyond.stderr)
 
+    def test_spreadsheet_preserves_raw_duplicates_and_independent_sql_control(self):
+        result = self.run_report("spreadsheet", "--start", "2026-09-05", "--end", "2026-09-05",
+                                 "--output", str(self.output))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = self.payload()
+        self.assertEqual(len(data["orders"]), 14)
+        self.assertEqual({row[1] for row in data["orders"]}, {"2026-09-05"})
+        self.assertEqual(sum(row[0] == "PO33-04-0" for row in data["payments"]), 2)
+        self.assertEqual(data["sql"]["O33-04"]["net_variance_idr"], 0)
+        self.assertEqual(data["sql"]["O33-03"]["net_variance_idr"], -125_000)
+        self.assertEqual(data["sql"]["O33-06"]["net_variance_idr"], 70_625)
+
 
 if __name__ == "__main__":
     unittest.main()

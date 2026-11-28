@@ -25,6 +25,15 @@ python3 report.py refresh work/next
 python3 -m unittest -v
 ```
 
+### Cross-check settlement with spreadsheet operations
+
+```sh
+python3 report.py spreadsheet work/initial --start 2026-09-05 --end 2026-09-05
+open work/spreadsheet.html
+```
+
+The spreadsheet cross-check reads the raw order and payment rows for the selected dates and compares calculated order totals with independent SQL results. Expand **Formula equivalents** to see how to look up the channel with `XLOOKUP`, sum settlement and refund events with `SUMIFS`, and produce the channel pivot from order-level results. Leave duplicate removal enabled to match SQL on all 14 orders. Disable it to see the repeated event change one order and the channel totals, then enable it to recover the match. The source CSVs stay intact.
+
 ## Sources and method
 
 - **Orders** contains one row per order, with the order date, sales channel, fulfillment route, paid or cancelled status, order value, and approved refund.

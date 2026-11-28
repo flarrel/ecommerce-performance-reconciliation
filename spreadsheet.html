@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Settlement Spreadsheet Cross-check</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f4f7f6; color: #173137; font: 1rem/1.5 system-ui, sans-serif; }
+    main { max-width: 72rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+    h1 { font-size: clamp(1.8rem, 3.5vw, 2.8rem); line-height: 1.12; margin: .25rem 0; }
+    h2 { font-size: 1.2rem; margin: 0 0 .6rem; }
+    p { margin: .55rem 0; }
+    .muted { color: #4b6065; }
+    section { margin: 1rem 0; padding: 1rem; background: white; border: 1px solid #cbd7d8; border-radius: .5rem; }
+    label { display: inline-flex; align-items: center; gap: .4rem; }
+    .scroll { overflow: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: .9rem; font-variant-numeric: tabular-nums; }
+    th, td { text-align: left; padding: .45rem .6rem; border-bottom: 1px solid #dce5e4; }
+    th { color: #4b6065; }
+    .amount { text-align: right; white-space: nowrap; }
+    .match { color: #08695e; }
+    .mismatch { color: #963b32; }
+    summary { cursor: pointer; color: #08695e; margin: .55rem 0; }
+    code { overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Settlement Spreadsheet Cross-check</h1>
+  <p class="muted" id="period"></p>
+  <noscript><p>Enable JavaScript to use the settlement cross-check.</p></noscript>
+  <section aria-labelledby="prep-heading">
+    <h2 id="prep-heading">Prepare the source rows</h2>
+    <label><input type="checkbox" id="dedupe" checked> Remove repeated payment event IDs</label>
+    <p class="muted" id="cleaning" role="status"></p>
+    <details>
+      <summary>Inspect Orders and Payments source rows</summary>
+      <div class="scroll"><table aria-label="Orders source rows" id="orders"></table></div>
+      <div class="scroll"><table aria-label="Payments source rows" id="payments"></table></div>
+    </details>
+  </section>
+  <section aria-labelledby="control-heading">
+    <h2 id="control-heading">Pivot by sales channel</h2>
+    <p id="control" role="status"></p>
+    <div class="scroll" tabindex="0" role="region" aria-label="Channel summary">
+      <table id="pivot"></table>
+    </div>
+  </section>
+  <section aria-labelledby="calc-heading">
+    <h2 id="calc-heading">Order reconciliation</h2>
+    <details>
+      <summary>Formula equivalents for row 2</summary>
+      <p>Use the cleaned Orders and Payments ranges. Keys and text are trimmed, amounts are converted to numbers, and repeated payment IDs are removed when the checkbox is selected. The browser performs these equivalent calculations locally.</p>
+      <ul>
+        <li>Channel (B2) <code>=XLOOKUP(A2,Orders!A:A,Orders!C:C,"Unmatched")</code></li>
+        <li>Expected settlement (C2) <code>=IF(XLOOKUP(A2,Orders!A:A,Orders!D:D)="paid",XLOOKUP(A2,Orders!A:A,Orders!E:E),0)</code></li>
+        <li>Approved refund (D2) <code>=XLOOKUP(A2,Orders!A:A,Orders!F:F)</code></li>
+        <li>Observed settlement (E2) <code>=SUMIFS(Payments!D:D,Payments!B:B,A2,Payments!C:C,"settlement")</code></li>
+        <li>Observed refund (F2) <code>=SUMIFS(Payments!D:D,Payments!B:B,A2,Payments!C:C,"refund")</code></li>
+        <li>Signed variance (G2) <code>=(E2-F2)-(C2-D2)</code></li>
+        <li>Gross gap (H2) <code>=ABS(E2-C2)+ABS(F2-D2)</code></li>
+      </ul>
+      <p>Group by channel and sum the signed variance and gross gap. The SQL control checks each order individually, so equal and opposite errors cannot cancel in the pivot.</p>
+    </details>
+    <div class="scroll" tabindex="0" role="region" aria-label="Order reconciliation calculations">
+      <table id="calculated"></table>
+    </div>
+  </section>
+</main>
+<script id="report-data" type="application/json"><!--REPORT_DATA--></script>
+<script>
+  "use strict";
+  const snapshot = JSON.parse(document.getElementById("report-data").textContent);
+  const get = (id) => document.getElementById(id);
+  const amount = new Intl.NumberFormat("en", {style: "currency", currency: "IDR", maximumFractionDigits: 0});
+  const clean = (rows) => rows.map((row) => row.map((value) => value.trim()));
+  const orders = new Map(clean(snapshot.orders).map((row) => [row[0], row]));
+  const payments = clean(snapshot.payments);
+  const distinctEvents = new Map(payments.map((row) => [row[0], row]));
+  const repeatCount = payments.length - distinctEvents.size;
+  const controlFields = ["expected_settlement_idr", "approved_refund_idr", "settled_idr",
+    "refunded_idr", "net_variance_idr", "gross_gap_idr"];
+  const rowNode = (tag, values) => {
+    const row = document.createElement("tr");
+    for (const value of values) {
+      const cell = document.createElement(tag);
+      cell.textContent = typeof value === "number" ? amount.format(value) : value;
+      if (typeof value === "number") cell.className = "amount";
+      if (tag === "th") cell.scope = "col";
+      row.append(cell);
+    }
+    return row;
+  };
+  function fill(id, headings, rows) {
+    const head = document.createElement("thead"), body = document.createElement("tbody");
+    head.append(rowNode("th", headings));
+    for (const row of rows) body.append(rowNode("td", row));
+    get(id).replaceChildren(head, body);
+  }
+  get("period").textContent = "Orders from " + snapshot.start
+    + " to " + snapshot.end + " · Snapshot " + snapshot.as_of;
+  fill("orders", ["A · Order ID", "B · Date", "C · Channel", "D · Status", "E · Value", "F · Approved refund"], snapshot.orders);
+  fill("payments", ["A · Event ID", "B · Order ID", "C · Event type", "D · Amount", "E · Posted"], snapshot.payments);
+
+  function calculate() {
+    const retained = get("dedupe").checked ? [...distinctEvents.values()] : payments;
+    const byOrder = new Map();
+    for (const [, id, type, value] of retained) {
+      if (!byOrder.has(id)) byOrder.set(id, {settlement: 0, refund: 0});
+      byOrder.get(id)[type] += Number(value);
+    }
+    get("cleaning").textContent = payments.length + " payment rows read · " + retained.length
+      + " used · " + repeatCount + " repeated IDs found";
+
+    const channels = new Map(), reconciliation = [];
+    let mismatches = 0;
+    for (const [id, [, , channel, status, ordered, approved]] of orders) {
+      const expected = status === "paid" ? Number(ordered) : 0, approvedRefund = Number(approved);
+      const {settlement, refund} = byOrder.get(id) ?? {settlement: 0, refund: 0};
+      const variance = (settlement - refund) - (expected - approvedRefund);
+      const grossGap = Math.abs(settlement - expected) + Math.abs(refund - approvedRefund);
+      const control = snapshot.sql[id];
+      const totals = [expected, approvedRefund, settlement, refund, variance, grossGap];
+      const match = control && controlFields.every((field, i) => control[field] === totals[i]);
+      if (!match) mismatches++;
+      reconciliation.push([id, channel, ...totals, match ? "Match" : "Difference"]);
+      if (!channels.has(channel)) channels.set(channel, {orders: 0, variance: 0, gap: 0});
+      const pivot = channels.get(channel);
+      pivot.orders++;
+      pivot.variance += variance;
+      pivot.gap += grossGap;
+    }
+    fill("pivot", ["Channel", "Orders", "Signed variance", "Gross gap"],
+      [...channels.entries()].sort(([a], [b]) => a.localeCompare(b))
+        .map(([channel, row]) => [channel, String(row.orders), row.variance, row.gap]));
+    fill("calculated", ["A · Order ID", "B · Channel", "C · Expected settlement", "D · Approved refund",
+      "E · Observed settlement", "F · Observed refund", "G · Signed variance", "H · Gross gap", "SQL control"], reconciliation);
+    const control = get("control");
+    const sqlCount = Object.keys(snapshot.sql).length;
+    const complete = orders.size === sqlCount;
+    control.className = !complete || mismatches ? "mismatch" : "match";
+    if (!complete) control.textContent = orders.size + " spreadsheet orders versus " + sqlCount + " SQL orders.";
+    else if (!orders.size) control.textContent = "No orders in this date range.";
+    else if (mismatches) control.textContent = mismatches + " of " + orders.size + " orders differ from SQL.";
+    else control.textContent = "All " + orders.size + " orders match SQL.";
+  }
+  get("dedupe").addEventListener("change", calculate);
+  calculate();
+</script>
+</body>
+</html>
