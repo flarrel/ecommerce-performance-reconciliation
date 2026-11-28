@@ -58,6 +58,11 @@ class ReconciliationTest(unittest.TestCase):
                 FROM payments WHERE order_id IN (SELECT order_id FROM orders)
             """).fetchone()[0]
             self.assertEqual(ledger_net, weekly[2])
+            shipment_control = db.execute("""
+                SELECT SUM(on_time_count), SUM(shipped_count), SUM(overdue_count)
+                FROM weekly_metrics WHERE week_start = '2026-08-31'
+            """).fetchone()
+            self.assertEqual(tuple(shipment_control), (76, 89, 1))
 
     def test_clean_and_next_batches(self):
         generate(self.folder, "clean")

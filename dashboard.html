@@ -63,7 +63,7 @@
     <h2 id="weekly-heading">Weekly movement</h2>
     <div class="scroll" tabindex="0" role="region" aria-label="Weekly movement table">
       <table>
-        <thead><tr><th scope="col">Week of</th><th scope="col" class="number">Orders</th><th scope="col" class="number">Cancelled</th><th scope="col" class="number">On time</th><th scope="col" class="number">Net variance</th></tr></thead>
+        <thead><tr><th scope="col">Week of</th><th scope="col" class="number">Orders</th><th scope="col" class="number">Cancelled</th><th scope="col" class="number">Shipped on time</th><th scope="col" class="number">Net variance</th></tr></thead>
         <tbody id="weekly"></tbody>
       </table>
     </div>
@@ -91,7 +91,7 @@
     <details>
       <summary>Metric definitions</summary>
       <p>Weeks begin Monday and follow the order date. Settlement sums all matched payment events through the snapshot cutoff, including events posted in later weeks than the order. Net settlement subtracts recorded refunds. Expected net subtracts approved refunds from paid order value. Net variance is observed minus expected. Gross gap adds absolute settlement and refund differences.</p>
-      <p>Cancellation rate is cancelled orders divided by all orders. On-time shipment rate is on-time shipments divided by shipped paid orders. Orders without shipped records are tracked separately. The timing window allows three calendar days from the order date.</p>
+      <p>Cancellation rate is cancelled orders divided by all orders. The weekly shipped-on-time rate covers shipped paid orders. The shipment SLA headline also includes overdue paid orders in its denominator. Unshipped orders still within their promise window are excluded. The settlement timing window allows three calendar days from the order date.</p>
     </details>
   </section>
 </main>
@@ -177,7 +177,7 @@
       ["Paid order value", money(total.paid_order_idr)],
       ["Observed net settlement", money(total.observed_net_idr)],
       ["Cancellation rate", rate(total.cancellation_count, total.order_count)],
-      ["On-time shipment rate", rate(total.on_time_count, total.shipped_count)],
+      ["Shipment SLA attainment", rate(total.on_time_count, total.shipped_count + total.overdue_count)],
       ["Unresolved gross gap", money(total.unresolved_gross_idr)],
     ];
     get("metrics").replaceChildren(...labels.map(([label, value]) => {
