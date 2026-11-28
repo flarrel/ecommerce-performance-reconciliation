@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>E-commerce Performance Reconciliation</title>
+  <style>
+    :root { color-scheme: light; --ink: #173137; --muted: #4b6065; --line: #cbd7d8; --paper: #f4f7f6; --accent: #08695e; --alert: #963b32; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 1rem/1.55 system-ui, sans-serif; color: var(--ink); background: var(--paper); }
+    main { max-width: 76rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+    header { padding-bottom: 1.5rem; border-bottom: 1px solid var(--line); }
+    h1 { margin: .15rem 0; font-size: clamp(1.8rem, 3.5vw, 3rem); line-height: 1.12; letter-spacing: -.035em; }
+    h2 { margin: 0 0 .55rem; font-size: 1.3rem; }
+    p { margin: .45rem 0; }
+    .muted { color: var(--muted); }
+    form { display: flex; flex-wrap: wrap; gap: .8rem 1.25rem; margin: 1.25rem 0; }
+    label { display: grid; gap: .25rem; align-content: start; font-size: .85rem; font-weight: 600; }
+    select { max-width: 100%; font: inherit; padding: .4rem .65rem; border: 1px solid #879b9e; border-radius: .3rem; background: white; color: var(--ink); }
+    select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    section { margin: 1.6rem 0; padding: clamp(.8rem, 2vw, 1.35rem); background: white; border: 1px solid var(--line); border-radius: .5rem; }
+    .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .75rem; margin: .75rem 0 0; }
+    .metrics div { padding: .8rem; border-radius: .3rem; background: var(--paper); }
+    dt { color: var(--muted); font-size: .86rem; }
+    dd { margin: .25rem 0 0; font-size: 1.18rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+    .scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; margin-top: .65rem; font-size: .89rem; font-variant-numeric: tabular-nums; }
+    th, td { text-align: left; padding: .5rem .65rem; border-bottom: 1px solid #dce5e4; vertical-align: top; }
+    th { color: var(--muted); }
+    .number { text-align: right; white-space: nowrap; }
+    tbody tr:last-child td { border-bottom: 0; }
+    .bar { display: inline-block; height: .55rem; background: var(--accent); border-radius: .15rem; vertical-align: middle; }
+    .bar.negative { background: var(--alert); }
+    .lane { display: inline-block; width: 5rem; margin-right: .4rem; text-align: right; }
+    details { margin: .4rem 0; }
+    summary { cursor: pointer; color: var(--accent); }
+    pre { max-width: 38rem; white-space: pre-wrap; overflow-wrap: anywhere; padding: .65rem; background: var(--paper); }
+    .urgent { color: var(--alert); font-weight: 650; }
+    #filter-status { min-height: 1.4rem; }
+    @media (max-width: 40rem) { .lane { display: none; } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>E-commerce Performance Reconciliation</h1>
+    <p class="muted">Last successful refresh <time id="as-of"></time></p>
+  </header>
+  <noscript><p>Enable JavaScript to use this local report.</p></noscript>
+  <form id="filters" aria-label="Report filters">
+    <label>From week <select id="start"></select></label>
+    <label>Through week <select id="end"></select></label>
+    <label>Channel <select id="channel"><option value="">All channels</option></select></label>
+    <label>Fulfillment route <select id="route"><option value="">All routes</option></select></label>
+  </form>
+  <p id="filter-status" class="muted" role="status"></p>
+  <section aria-labelledby="performance-heading">
+    <h2 id="performance-heading">Performance</h2>
+    <dl class="metrics" id="metrics"></dl>
+    <p id="variance"></p>
+  </section>
+  <section aria-labelledby="weekly-heading">
+    <h2 id="weekly-heading">Weekly movement</h2>
+    <div class="scroll" tabindex="0" role="region" aria-label="Weekly movement table">
+      <table>
+        <thead><tr><th scope="col">Week of</th><th scope="col" class="number">Orders</th><th scope="col" class="number">Cancelled</th><th scope="col" class="number">On time</th><th scope="col" class="number">Net variance</th></tr></thead>
+        <tbody id="weekly"></tbody>
+      </table>
+    </div>
+    <p id="weekly-brief"></p>
+  </section>
+  <section aria-labelledby="exceptions-heading">
+    <h2 id="exceptions-heading">Exception queue</h2>
+    <p class="muted">Investigations appear first, then timing items. Feed issues without an identifiable order appear under all channels and routes.</p>
+    <div class="scroll" tabindex="0" role="region" aria-label="Exception queue table">
+      <table>
+        <thead><tr><th scope="col">Case</th><th scope="col">Owner</th><th scope="col">Age</th><th scope="col" class="number">Gross gap</th><th scope="col">Evidence</th></tr></thead>
+        <tbody id="exceptions"></tbody>
+      </table>
+    </div>
+  </section>
+  <section aria-labelledby="sources-heading">
+    <h2 id="sources-heading">Source health</h2>
+    <p class="muted">Snapshot totals across all filters. Identical repeats are counted once in metrics.</p>
+    <div class="scroll" tabindex="0" role="region" aria-label="Source health table">
+      <table>
+        <thead><tr><th scope="col">Feed</th><th scope="col">Snapshot</th><th scope="col" class="number">Received</th><th scope="col" class="number">Loaded</th><th scope="col" class="number">Unmatched</th></tr></thead>
+        <tbody id="sources"></tbody>
+      </table>
+    </div>
+    <details>
+      <summary>Metric definitions</summary>
+      <p>Weeks begin Monday and follow the order date. Settlement sums all matched payment events through the snapshot cutoff, including events posted in later weeks than the order. Net settlement subtracts recorded refunds. Expected net subtracts approved refunds from paid order value. Net variance is observed minus expected. Gross gap adds absolute settlement and refund differences.</p>
+      <p>Cancellation rate is cancelled orders divided by all orders. On-time shipment rate is on-time shipments divided by shipped paid orders. Orders without shipped records are tracked separately. The timing window allows three calendar days from the order date.</p>
+    </details>
+  </section>
+</main>
+<script id="report-data" type="application/json"><!--REPORT_DATA--></script>
+<script>
+  "use strict";
+  const data = JSON.parse(document.getElementById("report-data").textContent);
+  const get = (id) => document.getElementById(id);
+  const amount = new Intl.NumberFormat("en", {style: "currency", currency: "IDR", maximumFractionDigits: 0});
+  const number = new Intl.NumberFormat("en");
+  const percent = new Intl.NumberFormat("en", {style: "percent", maximumFractionDigits: 1});
+  const money = (value) => amount.format(value);
+  const rate = (numerator, denominator) => denominator ? percent.format(numerator / denominator) : "—";
+  const isoDay = (millis) => new Date(millis).toISOString().slice(0, 10);
+  const dayMs = 86400000;
+  const weekOf = (value) => {
+    const day = new Date(value);
+    return isoDay(day.getTime() - ((day.getUTCDay() + 6) % 7) * dayMs);
+  };
+  const unique = (values) => [...new Set(values)].sort();
+  const weeks = unique([...data.weekly.map((row) => row.week_start), ...data.unmatched.map((row) => weekOf(row.date))]);
+  const node = (tag, text = "", className = "") => {
+    const element = document.createElement(tag);
+    element.textContent = text;
+    element.className = className;
+    return element;
+  };
+  const cell = (value, numeric = false) => node("td", value, numeric ? "number" : "");
+  const appendRow = (tbody, cells) => {
+    const row = node("tr");
+    row.append(...cells);
+    tbody.append(row);
+  };
+  const appendEmpty = (tbody, label, columns) => {
+    const message = cell(label);
+    message.colSpan = columns;
+    appendRow(tbody, [message]);
+  };
+  const populate = (id, values) => {
+    for (const value of values) get(id).append(new Option(value, value));
+  };
+  populate("start", weeks);
+  populate("end", weeks);
+  populate("channel", unique(data.weekly.map((row) => row.channel)));
+  populate("route", unique(data.weekly.map((row) => row.route)));
+  get("end").value = weeks.at(-1) ?? "";
+  get("as-of").textContent = data.as_of;
+  get("as-of").dateTime = data.as_of;
+
+  for (const [name, source] of Object.entries(data.sources)) {
+    appendRow(get("sources"), [
+      cell(name), cell(source.snapshot), cell(number.format(source.raw), true),
+      cell(number.format(source.loaded), true),
+      cell(number.format(data.unmatched.filter((record) => record.source === name).length), true),
+    ]);
+  }
+
+  const keys = [
+    "order_count", "cancellation_count", "paid_order_idr", "expected_net_idr", "observed_net_idr",
+    "net_variance_idr", "pending_variance_idr", "unresolved_variance_idr", "unresolved_gross_idr",
+    "shipped_count", "on_time_count", "overdue_count", "unresolved_count",
+  ];
+  const zero = () => Object.fromEntries(keys.map((key) => [key, 0]));
+  function add(target, row) {
+    for (const key of keys) target[key] += row[key];
+  }
+  function barCell(value, max, label, signed = false) {
+    const td = cell("", true);
+    if (max && value) {
+      const lane = node("span", "", "lane");
+      lane.setAttribute("aria-hidden", "true");
+      const bar = node("span", "", value < 0 && signed ? "bar negative" : "bar");
+      bar.style.width = (Math.abs(value) / max * 100) + "%";
+      lane.append(bar);
+      td.append(lane);
+    }
+    td.append(document.createTextNode(label));
+    return td;
+  }
+  function renderPerformance(total, byWeek) {
+    const labels = [
+      ["Orders", number.format(total.order_count)],
+      ["Paid order value", money(total.paid_order_idr)],
+      ["Observed net settlement", money(total.observed_net_idr)],
+      ["Cancellation rate", rate(total.cancellation_count, total.order_count)],
+      ["On-time shipment rate", rate(total.on_time_count, total.shipped_count)],
+      ["Unresolved gross gap", money(total.unresolved_gross_idr)],
+    ];
+    get("metrics").replaceChildren(...labels.map(([label, value]) => {
+      const group = node("div");
+      group.append(node("dt", label), node("dd", value));
+      return group;
+    }));
+    get("variance").textContent = "Net variance " + money(total.net_variance_idr)
+      + " = " + money(total.pending_variance_idr) + " pending cutoff + "
+      + money(total.unresolved_variance_idr) + " unresolved. Expected net settlement "
+      + money(total.expected_net_idr) + ". Overdue shipments " + number.format(total.overdue_count) + ".";
+    const weekly = get("weekly");
+    weekly.replaceChildren();
+    const weeks = [...byWeek.entries()].sort(([a], [b]) => a.localeCompare(b));
+    const maxOrders = Math.max(0, ...weeks.map(([, row]) => row.order_count));
+    const maxGap = Math.max(0, ...weeks.map(([, row]) => Math.abs(row.net_variance_idr)));
+    for (const [week, row] of weeks) {
+      appendRow(weekly, [
+        cell(week), barCell(row.order_count, maxOrders, number.format(row.order_count)),
+        cell(rate(row.cancellation_count, row.order_count), true),
+        cell(rate(row.on_time_count, row.shipped_count), true),
+        barCell(row.net_variance_idr, maxGap, money(row.net_variance_idr), true),
+      ]);
+    }
+    if (!weeks.length) appendEmpty(weekly, "No order cohorts match these filters.", 5);
+    const latest = weeks.at(-1), previous = weeks.at(-2);
+    get("weekly-brief").textContent = previous
+      ? "Week of " + latest[0] + " versus " + previous[0] + ": orders "
+        + number.format(previous[1].order_count) + " → " + number.format(latest[1].order_count)
+        + ", on-time shipment " + rate(previous[1].on_time_count, previous[1].shipped_count) + " → "
+        + rate(latest[1].on_time_count, latest[1].shipped_count) + ", net variance "
+        + money(previous[1].net_variance_idr) + " → " + money(latest[1].net_variance_idr) + "."
+      : "Select two or more weeks for a comparison.";
+  }
+
+  function orderCase(order, label, owner, urgent, gap = null) {
+    const {order_id, ordered_on, channel, route, status, amount_idr, approved_refund_idr,
+      expected_net_idr, observed_net_idr, net_variance_idr, settlement_state, shipment_state,
+      promised_on, shipped_on, records} = order;
+    return {
+      label, owner, urgent, gap, id: order_id, date: ordered_on, channel, route,
+      detail: {
+        order: {order_id, ordered_on, channel, route, status, amount_idr, approved_refund_idr},
+        reconciliation: {expected_net_idr, observed_net_idr, net_variance_idr, settlement_state,
+          shipment_state, promised_on, shipped_on},
+        ...records,
+      },
+    };
+  }
+  const cases = [];
+  for (const order of data.order_exceptions) {
+    if (order.settlement_state !== "Balanced") {
+      const urgent = order.settlement_state === "Unresolved";
+      cases.push(orderCase(order, urgent ? "Settlement discrepancy" : "Pending settlement or refund",
+        "Finance", urgent, order.gross_gap_idr));
+    }
+    if (order.late_settlement) cases.push(orderCase(order, "Settlement posted late", "Finance", false));
+    if (["Late", "Overdue", "Cancelled but shipped"].includes(order.shipment_state)) {
+      cases.push(orderCase(order, {
+        Late: "Shipment completed late", Overdue: "Shipment overdue",
+        "Cancelled but shipped": "Cancelled order shipped",
+      }[order.shipment_state], "Operations", order.shipment_state !== "Late"));
+    }
+  }
+  const sourceOwner = {orders: "Commercial", payments: "Finance", shipments: "Operations"};
+  for (const item of data.duplicates) {
+    cases.push({
+      id: item.order, label: "Duplicate " + item.source + " record", owner: sourceOwner[item.source],
+      urgent: true, gap: null, date: item.order_detail?.ordered_on ?? data.as_of,
+      channel: item.order_detail?.channel, route: item.order_detail?.route,
+      detail: {repeated_id: item.record, order: item.order_detail, ...item.records},
+    });
+  }
+  for (const item of data.unmatched) {
+    cases.push({
+      id: item.order, label: "Unmatched " + item.source + " record", owner: sourceOwner[item.source],
+      urgent: true, gap: null, date: item.date, detail: item.detail,
+    });
+  }
+  cases.sort((a, b) => Number(b.urgent) - Number(a.urgent) || a.date.localeCompare(b.date)
+    || (b.gap ?? 0) - (a.gap ?? 0) || a.id.localeCompare(b.id) || a.label.localeCompare(b.label));
+
+  function renderExceptions(selected) {
+    const body = get("exceptions");
+    body.replaceChildren();
+    for (const item of selected) {
+      const age = (Date.parse(data.as_of) - Date.parse(item.date)) / dayMs;
+      const status = node("strong", item.label, item.urgent ? "urgent" : "");
+      const description = cell("");
+      description.append(status, node("div", item.id + (item.channel ? " · " + item.channel : ""), "muted"));
+      const details = node("details");
+      details.append(node("summary", "View records"), node("pre", JSON.stringify(item.detail, null, 2)));
+      const evidence = cell("");
+      evidence.append(details);
+      appendRow(body, [description, cell(item.owner), cell(age + " d"), cell(item.gap === null ? "—" : money(item.gap), true), evidence]);
+    }
+    if (!selected.length) appendEmpty(body, "No exceptions match these filters.", 5);
+  }
+  function render(event) {
+    const start = get("start"), end = get("end");
+    if (start.value > end.value) {
+      if (event?.target === end) start.value = end.value;
+      else end.value = start.value;
+    }
+    const channel = get("channel").value, route = get("route").value;
+    const matches = (week, row) => week >= start.value && week <= end.value
+      && (!channel || row.channel === channel) && (!route || row.route === route);
+    const total = zero(), byWeek = new Map();
+    for (const row of data.weekly) {
+      if (!matches(row.week_start, row)) continue;
+      if (!byWeek.has(row.week_start)) byWeek.set(row.week_start, zero());
+      add(byWeek.get(row.week_start), row);
+      add(total, row);
+    }
+    const selected = cases.filter((item) => matches(weekOf(item.date), item));
+    get("filter-status").textContent = number.format(total.order_count) + " orders · "
+      + number.format(selected.length) + " cases";
+    renderPerformance(total, byWeek);
+    renderExceptions(selected);
+  }
+  get("filters").addEventListener("submit", (event) => event.preventDefault());
+  get("filters").addEventListener("change", render);
+  render();
+</script>
+</body>
+</html>
